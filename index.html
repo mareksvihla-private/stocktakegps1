@@ -1,0 +1,1146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>School Stocktake Scanner & Inventory</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <!-- HTML5-QRCode Library (Handles both 1D Barcodes & QR codes flawlessly) -->
+    <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+    <!-- jsPDF for PDF generation -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <style>
+        /* Smooth iOS active states */
+        .btn-active:active {
+            transform: scale(0.97);
+            opacity: 0.9;
+        }
+        /* Custom scrollbar hides */
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+        /* Override HTML5-QRCode default box styles to fit our sleek design */
+        #reader {
+            border: none !important;
+        }
+        #reader video {
+            object-fit: cover !important;
+            border-radius: 12px;
+        }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-900 font-sans antialiased min-h-screen flex flex-col pb-20">
+
+    <!-- Header -->
+    <header class="bg-blue-600 text-white shadow-md sticky top-0 z-40 safe-top">
+        <div class="max-w-4xl mx-auto px-4 py-3 flex items-center justify-between">
+            <div class="flex items-center space-x-2">
+                <i data-lucide="package-search" class="w-6 h-6"></i>
+                <h1 class="text-lg font-bold tracking-tight">EduStocktake</h1>
+            </div>
+            <div class="flex items-center space-x-2">
+                <span id="db-counter" class="bg-blue-700 text-xs px-2.5 py-1 rounded-full font-medium">0 items</span>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Container -->
+    <main class="flex-grow max-w-4xl w-full mx-auto p-4 space-y-6">
+
+        <!-- Top Status Toast/Notification Box -->
+        <div id="notification-toast" class="hidden transform transition-all duration-300 translate-y-2 opacity-0">
+            <div id="toast-bg" class="p-4 rounded-xl shadow-lg flex items-start space-x-3 text-white">
+                <span id="toast-icon" class="mt-0.5"></span>
+                <div class="flex-1">
+                    <p id="toast-title" class="font-bold text-sm"></p>
+                    <p id="toast-desc" class="text-xs opacity-90 mt-0.5"></p>
+                </div>
+                <button onclick="closeToast()" class="text-white hover:opacity-75">
+                    <i data-lucide="x" class="w-4 h-4"></i>
+                </button>
+            </div>
+        </div>
+
+        <!-- Scanner Card -->
+        <section class="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden">
+            <div class="p-4 border-b border-slate-100 flex items-center justify-between">
+                <div class="flex items-center space-x-2">
+                    <span id="scan-pulse" class="w-2 h-2 rounded-full bg-slate-400"></span>
+                    <h2 class="font-semibold text-slate-800">Barcode Scanner View</h2>
+                </div>
+                <div class="flex space-x-1">
+                    <button id="btn-camera-toggle" onclick="toggleCamera()" class="btn-active px-3 py-1.5 bg-blue-50 text-blue-600 rounded-lg text-xs font-semibold flex items-center space-x-1">
+                        <i data-lucide="camera" class="w-3.5 h-3.5"></i>
+                        <span id="cam-toggle-text">Start Camera</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Video Scanning Window -->
+            <div class="relative bg-slate-900 aspect-video md:aspect-[21/9] flex flex-col items-center justify-center overflow-hidden">
+                <!-- HTML5-QRCode Scanner Target Div -->
+                <div id="reader" class="w-full h-full min-h-[180px] md:min-h-[220px]"></div>
+                
+                <!-- Overlay scan guides / Instructions when camera is inactive -->
+                <div id="scanner-instructions" class="absolute inset-0 flex flex-col items-center justify-center text-center p-4 text-white z-10 bg-slate-950/85">
+                    <div class="w-16 h-16 rounded-full bg-blue-600/20 flex items-center justify-center mb-3 border border-blue-400">
+                        <i data-lucide="aperture" class="w-8 h-8 text-blue-400"></i>
+                    </div>
+                    <p class="font-medium text-sm">Camera is Inactive</p>
+                    <p class="text-xs text-slate-400 mt-1 max-w-xs">Tap "Start Camera" to scan school equipment barcodes, or enter one manually below.</p>
+                </div>
+            </div>
+
+            <!-- Manual Barcode Search/Input -->
+            <div class="p-4 bg-slate-50 border-t border-slate-100">
+                <form id="search-form" onsubmit="handleManualSearch(event)" class="flex gap-2">
+                    <div class="relative flex-grow">
+                        <span class="absolute inset-y-0 left-0 pl-3 flex items-center text-slate-400">
+                            <i data-lucide="barcode" class="w-5 h-5"></i>
+                        </span>
+                        <input id="barcode-input" type="text" placeholder="Enter barcode or serial manually..." 
+                               class="w-full pl-10 pr-4 py-2 text-sm bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500">
+                    </div>
+                    <button type="submit" class="btn-active px-4 py-2 bg-blue-600 text-white rounded-xl text-sm font-semibold flex items-center space-x-1 shadow-sm hover:bg-blue-700">
+                        <i data-lucide="search" class="w-4 h-4"></i>
+                        <span>Scan/Find</span>
+                    </button>
+                </form>
+            </div>
+        </section>
+
+        <!-- Unregistered Barcode Notification Prompt (When not found in inventory) -->
+        <div id="unregistered-prompt" class="hidden transform transition-all duration-300">
+            <div class="bg-gradient-to-r from-amber-50 to-orange-50 border border-amber-200 rounded-2xl p-5 shadow-sm space-y-4">
+                <div class="flex items-start space-x-3">
+                    <div class="w-10 h-10 rounded-full bg-amber-150 flex items-center justify-center text-amber-600 flex-shrink-0">
+                        <i data-lucide="alert-circle" class="w-5 h-5"></i>
+                    </div>
+                    <div>
+                        <h4 class="font-bold text-slate-800">Barcode Not Registered</h4>
+                        <p class="text-xs text-slate-600 mt-1">
+                            The barcode <span id="unregistered-barcode-badge" class="font-bold font-mono px-2 py-0.5 bg-amber-100 text-amber-800 rounded"></span> does not exist in your active inventory records.
+                        </p>
+                    </div>
+                </div>
+                <div class="flex space-x-3">
+                    <button onclick="dismissUnregisteredPrompt()" class="flex-1 py-2 bg-white border border-slate-200 text-slate-600 rounded-xl text-xs font-semibold hover:bg-slate-50">Dismiss</button>
+                    <button onclick="openRegisterFormFromScan()" class="flex-grow flex items-center justify-center space-x-1.5 py-2 bg-blue-600 text-white rounded-xl text-xs font-semibold hover:bg-blue-700 shadow-sm">
+                        <i data-lucide="plus-circle" class="w-4 h-4"></i>
+                        <span>Add New Asset</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Dynamic Action / Edit / Add Section -->
+        <section id="item-view-container" class="hidden bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden">
+            <div class="p-4 border-b border-slate-100 flex items-center justify-between bg-blue-50/50">
+                <div class="flex items-center space-x-2 text-blue-800">
+                    <i data-lucide="edit-3" class="w-5 h-5"></i>
+                    <h3 id="item-panel-title" class="font-bold text-sm">Asset Details</h3>
+                </div>
+                <button onclick="hideItemPanel()" class="text-slate-400 hover:text-slate-600">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+            
+            <form id="item-form" onsubmit="handleSaveItem(event)" class="p-4 space-y-4">
+                <!-- Status Banner inside form -->
+                <div id="item-status-banner" class="hidden p-3 rounded-xl text-xs flex items-center space-x-2">
+                    <i data-lucide="info" class="w-4 h-4"></i>
+                    <span id="item-status-message"></span>
+                </div>
+
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">Barcode Number *</label>
+                        <input id="form-barcode" type="text" required class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-slate-50 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">Serial Number</label>
+                        <input id="form-serial" type="text" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">Item Category *</label>
+                        <select id="form-item-type" required class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                            <option value="">Select category...</option>
+                            <option value="Laptop">Laptop</option>
+                            <option value="iPad">iPad</option>
+                            <option value="Tablet">Tablet</option>
+                            <option value="Desktop PC">Desktop PC</option>
+                            <option value="Monitor">Monitor</option>
+                            <option value="Projector">Projector</option>
+                            <option value="Camera">Camera</option>
+                            <option value="Other">Other</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">Make</label>
+                        <input id="form-make" type="text" placeholder="e.g. Apple, Dell" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">Model</label>
+                        <input id="form-model" type="text" placeholder="e.g. MacBook Air, OptiPlex" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">Location</label>
+                        <input id="form-location" type="text" placeholder="e.g. Library, Room 4" class="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                    </div>
+                    <div class="md:col-span-2">
+                        <label class="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">Date Last Sighted *</label>
+                        <div class="flex space-x-2">
+                            <input id="form-date-sighted" type="date" required class="flex-grow px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500">
+                            <button type="button" onclick="setSightedToday()" class="px-3 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-lg flex items-center space-x-1">
+                                <i data-lucide="calendar" class="w-3.5 h-3.5"></i>
+                                <span>Today</span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="flex items-center justify-between pt-2 border-t border-slate-100">
+                    <button type="button" id="btn-delete-item" onclick="handleDeleteCurrentItem()" class="hidden text-red-500 hover:text-red-700 text-sm font-semibold flex items-center space-x-1">
+                        <i data-lucide="trash-2" class="w-4 h-4"></i>
+                        <span>Delete Asset</span>
+                    </button>
+                    <div class="flex space-x-2 ml-auto">
+                        <button type="button" onclick="hideItemPanel()" class="px-4 py-2 border border-slate-200 text-slate-600 rounded-xl text-sm font-semibold hover:bg-slate-50">Cancel</button>
+                        <button type="submit" id="btn-save-submit" class="px-5 py-2 bg-blue-600 text-white rounded-xl text-sm font-semibold hover:bg-blue-700 shadow-sm">Save Asset</button>
+                    </div>
+                </div>
+            </form>
+        </section>
+
+        <!-- Global Actions Menu -->
+        <section class="bg-white rounded-2xl p-4 shadow-sm border border-slate-100">
+            <h3 class="text-xs font-bold text-slate-400 uppercase tracking-wider mb-3">Management & Exports</h3>
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                <!-- Import CSV Button -->
+                <label class="btn-active flex flex-col items-center justify-center p-3 border border-slate-100 bg-slate-50 rounded-xl text-center cursor-pointer hover:bg-slate-100 transition-colors">
+                    <i data-lucide="file-up" class="w-6 h-6 text-indigo-500 mb-1"></i>
+                    <span class="text-xs font-semibold text-slate-700">Import CSV</span>
+                    <input type="file" id="import-csv" accept=".csv" class="hidden" onchange="handleCSVImport(event)">
+                </label>
+
+                <!-- Export CSV Button -->
+                <button onclick="exportCSV()" class="btn-active flex flex-col items-center justify-center p-3 border border-slate-100 bg-slate-50 rounded-xl text-center hover:bg-slate-100 transition-colors">
+                    <i data-lucide="file-down" class="w-6 h-6 text-emerald-500 mb-1"></i>
+                    <span class="text-xs font-semibold text-slate-700">Export CSV</span>
+                </button>
+
+                <!-- Export PDF Button -->
+                <button onclick="exportPDF()" class="btn-active flex flex-col items-center justify-center p-3 border border-slate-100 bg-slate-50 rounded-xl text-center hover:bg-slate-100 transition-colors">
+                    <i data-lucide="file-text" class="w-6 h-6 text-red-500 mb-1"></i>
+                    <span class="text-xs font-semibold text-slate-700">Download PDF</span>
+                </button>
+
+                <!-- Email Data Button -->
+                <button onclick="exportEmail()" class="btn-active flex flex-col items-center justify-center p-3 border border-slate-100 bg-slate-50 rounded-xl text-center hover:bg-slate-100 transition-colors">
+                    <i data-lucide="mail" class="w-6 h-6 text-amber-500 mb-1"></i>
+                    <span class="text-xs font-semibold text-slate-700">Email Report</span>
+                </button>
+            </div>
+            <div class="mt-3 flex items-center justify-between text-[11px] text-slate-400">
+                <p>Required CSV columns: <i>Barcode, Serial, Item, Make, Model, Location, DateSighted</i></p>
+                <button onclick="loadSampleData()" class="text-blue-500 hover:underline font-semibold">Load Sample Data</button>
+            </div>
+        </section>
+
+        <!-- Inventory List / Table -->
+        <section class="bg-white rounded-2xl shadow-sm border border-slate-100 overflow-hidden">
+            <div class="p-4 border-b border-slate-100 flex flex-col md:flex-row md:items-center justify-between gap-3 bg-slate-50/30">
+                <div>
+                    <h3 class="font-bold text-slate-800">Inventory Items</h3>
+                    <p class="text-xs text-slate-400">List of physical school assets currently loaded</p>
+                </div>
+                <!-- Filters / Search -->
+                <div class="flex items-center space-x-2">
+                    <div class="relative">
+                        <span class="absolute inset-y-0 left-0 pl-2.5 flex items-center text-slate-400">
+                            <i data-lucide="filter" class="w-3.5 h-3.5"></i>
+                        </span>
+                        <input id="list-search" type="text" oninput="renderTable()" placeholder="Filter items..." 
+                               class="pl-8 pr-3 py-1.5 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-blue-500">
+                    </div>
+                    <button onclick="clearAllDataPrompt()" class="p-1.5 border border-slate-200 text-slate-400 hover:text-red-500 hover:border-red-100 rounded-lg" title="Clear All Data">
+                        <i data-lucide="trash-2" class="w-4 h-4"></i>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Table Desktop / Responsive Card List for Mobile -->
+            <div class="overflow-x-auto">
+                <table class="w-full text-left border-collapse hidden md:table">
+                    <thead>
+                        <tr class="bg-slate-50 text-slate-500 text-[10px] uppercase tracking-wider font-semibold border-b border-slate-100">
+                            <th class="py-3 px-4">Barcode</th>
+                            <th class="py-3 px-4">Type</th>
+                            <th class="py-3 px-4">Serial No.</th>
+                            <th class="py-3 px-4">Make & Model</th>
+                            <th class="py-3 px-4">Location</th>
+                            <th class="py-3 px-4">Sighted Date</th>
+                            <th class="py-3 px-4 text-right">Actions</th>
+                        </tr>
+                    </thead>
+                    <tbody id="inventory-tbody" class="divide-y divide-slate-100 text-xs">
+                        <!-- Filled by JS -->
+                    </tbody>
+                </table>
+
+                <!-- Mobile Card List View -->
+                <div id="inventory-cards" class="md:hidden divide-y divide-slate-100">
+                    <!-- Filled by JS -->
+                </div>
+
+                <!-- Empty State -->
+                <div id="inventory-empty" class="p-12 text-center text-slate-400">
+                    <i data-lucide="folder-open" class="w-12 h-12 mx-auto text-slate-300 mb-3"></i>
+                    <p class="font-medium">No items found</p>
+                    <p class="text-xs mt-1">Import a CSV, load sample data, or scan a barcode to begin your stocktake!</p>
+                </div>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- App Info Overlay Modal (Confirm Dialogs) -->
+    <div id="confirm-modal" class="hidden fixed inset-0 bg-slate-900/60 flex items-center justify-center p-4 z-50">
+        <div class="bg-white rounded-2xl max-w-sm w-full p-6 shadow-xl space-y-4">
+            <div id="confirm-icon-box" class="w-12 h-12 rounded-full bg-red-100 flex items-center justify-center text-red-500">
+                <i data-lucide="alert-triangle" class="w-6 h-6"></i>
+            </div>
+            <div>
+                <h4 id="confirm-title" class="font-bold text-slate-800 text-lg">Are you sure?</h4>
+                <p id="confirm-desc" class="text-sm text-slate-500 mt-1"></p>
+            </div>
+            <div class="flex space-x-3">
+                <button onclick="closeConfirmModal()" class="flex-1 py-2 border border-slate-200 rounded-xl text-sm font-semibold text-slate-600 hover:bg-slate-50">Cancel</button>
+                <button id="confirm-action-btn" class="flex-1 py-2 bg-red-600 text-white rounded-xl text-sm font-semibold hover:bg-red-700">Confirm</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Quick instructions status footer -->
+    <footer class="fixed bottom-0 inset-x-0 bg-white border-t border-slate-100 py-3 px-4 text-center text-[10px] text-slate-400 z-30">
+        EduStocktake Mobile Web App • Uses HTML5-QRCode Scanner (Supports 1D Barcodes + QR)
+    </footer>
+
+    <!-- Audio feedback on scanner code matches -->
+    <audio id="beep-sound" src="data:audio/wav;base64,UklGRigAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQQAAAAAAA==\"></audio>
+
+    <script>
+        // Database stored locally inside localStorage to persist stocktakes across sessions
+        let inventory = [];
+
+        // Sample Stocktake Data
+        const sampleData = [
+            { barcode: "EDU90210", serial: "C02F289PQ05D", item: "Laptop", make: "Apple", model: "MacBook Air M1", location: "Staffroom", dateSighted: "2026-06-01" },
+            { barcode: "EDU10444", serial: "D90FJS881KAA", item: "iPad", make: "Apple", model: "iPad 10th Gen", location: "Library Cart A", dateSighted: "2026-05-14" },
+            { barcode: "EDU50109", serial: "48209482A028", item: "Desktop PC", make: "Dell", model: "OptiPlex 7090", location: "Computer Lab 1", dateSighted: "2026-05-30" },
+            { barcode: "EDU33119", serial: "S908123491", item: "Projector", make: "Epson", model: "EB-FH06", location: "Hallway ceiling", dateSighted: "2026-04-10" }
+        ];
+
+        // Scanner State Variables
+        let html5QrScanner = null;
+        let cameraRunning = false;
+        let pendingBarcode = ""; // Holds barcode scanned but not yet registered
+
+        // On Load Page Initialization
+        window.addEventListener('DOMContentLoaded', () => {
+            loadLocalInventory();
+            renderTable();
+            lucide.createIcons();
+            setSightedToday();
+        });
+
+        function loadLocalInventory() {
+            const raw = localStorage.getItem('edu_stocktake_db');
+            if (raw) {
+                try {
+                    inventory = JSON.parse(raw);
+                } catch(e) {
+                    inventory = [];
+                }
+            } else {
+                inventory = [];
+            }
+            updateDBCounter();
+        }
+
+        function saveLocalInventory() {
+            localStorage.setItem('edu_stocktake_db', JSON.stringify(inventory));
+            updateDBCounter();
+            renderTable();
+        }
+
+        function updateDBCounter() {
+            document.getElementById('db-counter').innerText = `${inventory.length} items`;
+        }
+
+        function loadSampleData() {
+            inventory = [...sampleData];
+            saveLocalInventory();
+            showToast("Demo Data Loaded", "Successfully loaded 4 test school assets.", "success");
+        }
+
+        // Web Browser Audio Beep Feedback
+        function playBeep() {
+            try {
+                const context = new (window.AudioContext || window.webkitAudioContext)();
+                const oscillator = context.createOscillator();
+                const gain = context.createGain();
+                oscillator.type = "sine";
+                oscillator.frequency.value = 880; // A5 note
+                gain.gain.setValueAtTime(0.08, context.currentTime); // Low volume
+                oscillator.connect(gain);
+                gain.connect(context.destination);
+                oscillator.start();
+                oscillator.stop(context.currentTime + 0.12); // Short beep
+            } catch (e) {
+                console.log("Audio feedback couldn't play: Context not ready.");
+            }
+        }
+
+        // Camera barcode scanning logic
+        async function toggleCamera() {
+            if (cameraRunning) {
+                stopCamera();
+            } else {
+                await startCamera();
+            }
+        }
+
+        async function startCamera() {
+            const pulse = document.getElementById('scan-pulse');
+            const toggleText = document.getElementById('cam-toggle-text');
+            const instructions = document.getElementById('scanner-instructions');
+
+            // Initialize Html5Qrcode inside div 'reader'
+            html5QrScanner = new Html5Qrcode("reader");
+
+            try {
+                instructions.classList.add('hidden');
+                
+                // Configure scanner to recognize the most popular 1D school stocktake barcode types + QR codes
+                const config = {
+                    fps: 15,
+                    qrbox: function(width, height) {
+                        // Rectangular guide target box optimized for long horizontal barcodes
+                        return { 
+                            width: Math.floor(width * 0.85), 
+                            height: Math.floor(height * 0.5) 
+                        };
+                    },
+                    formatsToSupport: [
+                        Html5QrcodeSupportedFormats.CODE_128,
+                        Html5QrcodeSupportedFormats.CODE_39,
+                        Html5QrcodeSupportedFormats.CODE_93,
+                        Html5QrcodeSupportedFormats.EAN_13,
+                        Html5QrcodeSupportedFormats.EAN_8,
+                        Html5QrcodeSupportedFormats.UPC_A,
+                        Html5QrcodeSupportedFormats.UPC_E,
+                        Html5QrcodeSupportedFormats.ITF,
+                        Html5QrcodeSupportedFormats.QR_CODE
+                    ]
+                };
+
+                await html5QrScanner.start(
+                    { facingMode: "environment" }, // Request back/hardware camera
+                    config,
+                    (decodedText) => {
+                        // ON SUCCESSFUL SCAN DETECTED
+                        playBeep();
+                        onBarcodeFound(decodedText);
+                        stopCamera(); // Auto pause camera stream once registered to avoid multiple triggers
+                    },
+                    (errorMessage) => {
+                        // Silent fallback - too verbose if we alert on each scanning loop misaligned match
+                    }
+                );
+
+                cameraRunning = true;
+                toggleText.innerText = "Stop Camera";
+                pulse.className = "w-2 h-2 rounded-full bg-emerald-500 animate-ping";
+                showToast("Camera On", "Position the physical barcode label clearly within the glowing screen area.", "info");
+
+            } catch (err) {
+                console.error("Camera startup error:", err);
+                instructions.classList.remove('hidden');
+                showToast("Access Denied", "Please allow camera access inside iOS device Settings -> Safari.", "error");
+            }
+        }
+
+        function stopCamera() {
+            const toggleText = document.getElementById('cam-toggle-text');
+            const pulse = document.getElementById('scan-pulse');
+            const instructions = document.getElementById('scanner-instructions');
+
+            if (html5QrScanner) {
+                html5QrScanner.stop().then(() => {
+                    html5QrScanner = null;
+                    cameraRunning = false;
+                    toggleText.innerText = "Start Camera";
+                    pulse.className = "w-2 h-2 rounded-full bg-slate-400";
+                    instructions.classList.remove('hidden');
+                }).catch(err => {
+                    console.error("Failed to release camera safely:", err);
+                });
+            } else {
+                cameraRunning = false;
+                toggleText.innerText = "Start Camera";
+                pulse.className = "w-2 h-2 rounded-full bg-slate-400";
+                instructions.classList.remove('hidden');
+            }
+        }
+
+        // Actions triggered by manual search or successful scan
+        function handleManualSearch(e) {
+            e.preventDefault();
+            const val = document.getElementById('barcode-input').value.trim();
+            if (!val) return;
+            onBarcodeFound(val);
+        }
+
+        function onBarcodeFound(barcodeVal) {
+            const cleanBarcode = barcodeVal.trim();
+            dismissUnregisteredPrompt();
+
+            // Check if barcode already exists inside list
+            const foundIndex = inventory.findIndex(item => item.barcode.toLowerCase() === cleanBarcode.toLowerCase());
+
+            if (foundIndex !== -1) {
+                // SIGHTED SCENARIO: Item Exists -> Update Sighted Date to Today
+                const item = inventory[foundIndex];
+                const todayStr = getTodayISOString();
+                
+                inventory[foundIndex].dateSighted = todayStr;
+                saveLocalInventory();
+
+                // Open & fill details panel to allow optional modifications
+                showItemPanel();
+                fillForm(item);
+
+                showItemSuccessState(`Matched Asset! Date last sighted has been updated to today (${todayStr}).`);
+                showToast("Asset Sighted", `Matched barcode: ${item.item} (${item.barcode}). Updated date!`, "success");
+            } else {
+                // NOT FOUND SCENARIO: Let user decide to add
+                pendingBarcode = cleanBarcode;
+                
+                const promptBox = document.getElementById('unregistered-prompt');
+                const badge = document.getElementById('unregistered-barcode-badge');
+                
+                badge.innerText = cleanBarcode;
+                promptBox.classList.remove('hidden');
+                
+                // Hide any prior open editing containers
+                hideItemPanel();
+
+                showToast("Unregistered Barcode", `Item ${cleanBarcode} does not exist in inventory. Add it using the button below.`, "warning");
+                
+                // Autoscroll prompt box in focus on mobiles
+                promptBox.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            }
+            
+            // Clean manual inputs
+            document.getElementById('barcode-input').value = '';
+        }
+
+        // Prompt Dialog Helpers
+        function dismissUnregisteredPrompt() {
+            document.getElementById('unregistered-prompt').classList.add('hidden');
+            pendingBarcode = "";
+        }
+
+        function openRegisterFormFromScan() {
+            if (!pendingBarcode) return;
+            
+            showItemPanel();
+            clearForm();
+
+            // Automatically prefill scanned barcode
+            document.getElementById('form-barcode').value = pendingBarcode;
+            
+            // Highlight message banner inside Form
+            showItemWarningState(`Registering new asset with Scanned Barcode: ${pendingBarcode}`);
+            
+            dismissUnregisteredPrompt();
+        }
+
+        // Form panel helper logic
+        function showItemPanel() {
+            const container = document.getElementById('item-view-container');
+            container.classList.remove('hidden');
+            container.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }
+
+        function hideItemPanel() {
+            document.getElementById('item-view-container').classList.add('hidden');
+        }
+
+        function clearForm() {
+            document.getElementById('item-panel-title').innerText = "Register New School Asset";
+            document.getElementById('form-barcode').value = '';
+            document.getElementById('form-serial').value = '';
+            document.getElementById('form-item-type').value = '';
+            document.getElementById('form-make').value = '';
+            document.getElementById('form-model').value = '';
+            document.getElementById('form-location').value = '';
+            setSightedToday();
+            
+            // Hide delete btn on additions
+            document.getElementById('btn-delete-item').classList.add('hidden');
+        }
+
+        function fillForm(item) {
+            document.getElementById('item-panel-title').innerText = `Update Asset: ${item.barcode}`;
+            document.getElementById('form-barcode').value = item.barcode || '';
+            document.getElementById('form-serial').value = item.serial || '';
+            document.getElementById('form-item-type').value = item.item || '';
+            document.getElementById('form-make').value = item.make || '';
+            document.getElementById('form-model').value = item.model || '';
+            document.getElementById('form-location').value = item.location || '';
+            document.getElementById('form-date-sighted').value = item.dateSighted || '';
+            
+            // Show delete btn on edits
+            document.getElementById('btn-delete-item').classList.remove('hidden');
+        }
+
+        function showItemSuccessState(msg) {
+            const banner = document.getElementById('item-status-banner');
+            const txt = document.getElementById('item-status-message');
+            
+            banner.className = "p-3 rounded-xl text-xs flex items-center space-x-2 bg-emerald-50 text-emerald-800 border border-emerald-100";
+            txt.innerText = msg;
+            banner.classList.remove('hidden');
+        }
+
+        function showItemWarningState(msg) {
+            const banner = document.getElementById('item-status-banner');
+            const txt = document.getElementById('item-status-message');
+            
+            banner.className = "p-3 rounded-xl text-xs flex items-center space-x-2 bg-amber-50 text-amber-800 border border-amber-100";
+            txt.innerText = msg;
+            banner.classList.remove('hidden');
+        }
+
+        function setSightedToday() {
+            document.getElementById('form-date-sighted').value = getTodayISOString();
+        }
+
+        function getTodayISOString() {
+            const date = new Date();
+            const year = date.getFullYear();
+            const month = String(date.getMonth() + 1).padStart(2, '0');
+            const day = String(date.getDate()).padStart(2, '0');
+            return `${year}-${month}-${day}`;
+        }
+
+        // Save submitted item
+        function handleSaveItem(e) {
+            e.preventDefault();
+
+            const barcode = document.getElementById('form-barcode').value.trim();
+            const serial = document.getElementById('form-serial').value.trim();
+            const itemType = document.getElementById('form-item-type').value;
+            const make = document.getElementById('form-make').value.trim();
+            const model = document.getElementById('form-model').value.trim();
+            const location = document.getElementById('form-location').value.trim();
+            const dateSighted = document.getElementById('form-date-sighted').value;
+
+            if (!barcode || !itemType) {
+                showToast("Required Fields Missing", "Please enter Barcode and select an Item category.", "error");
+                return;
+            }
+
+            const assetData = {
+                barcode: barcode,
+                serial: serial,
+                item: itemType,
+                make: make,
+                model: model,
+                location: location,
+                dateSighted: dateSighted
+            };
+
+            const existingIdx = inventory.findIndex(item => item.barcode.toLowerCase() === barcode.toLowerCase());
+
+            if (existingIdx !== -1) {
+                // Update
+                inventory[existingIdx] = assetData;
+                showToast("Asset Updated", `${barcode} details saved.`, "success");
+            } else {
+                // Insert New
+                inventory.push(assetData);
+                showToast("Asset Registered", `${barcode} successfully saved to inventory list.`, "success");
+            }
+
+            saveLocalInventory();
+            hideItemPanel();
+        }
+
+        // Delete active item 
+        let itemToDeleteBarcode = null;
+        function handleDeleteCurrentItem() {
+            const barcode = document.getElementById('form-barcode').value;
+            if (!barcode) return;
+            itemToDeleteBarcode = barcode;
+            
+            openConfirmModal(
+                `Delete Asset?`, 
+                `Remove ${barcode} completely from device stocktake records? This action cannot be reversed.`,
+                () => {
+                    inventory = inventory.filter(i => i.barcode.toLowerCase() !== itemToDeleteBarcode.toLowerCase());
+                    saveLocalInventory();
+                    hideItemPanel();
+                    closeConfirmModal();
+                    showToast("Asset Purged", `Asset ${itemToDeleteBarcode} was deleted.`, "info");
+                }
+            );
+        }
+
+        function deleteItemByBarcode(barcode) {
+            itemToDeleteBarcode = barcode;
+            openConfirmModal(
+                `Delete Asset?`,
+                `This will completely erase asset ${barcode} from your device's stocktake inventory list.`,
+                () => {
+                    inventory = inventory.filter(i => i.barcode.toLowerCase() !== itemToDeleteBarcode.toLowerCase());
+                    saveLocalInventory();
+                    closeConfirmModal();
+                    showToast("Asset Deleted", `Asset ${itemToDeleteBarcode} was purged.`, "info");
+                }
+            );
+        }
+
+        function clearAllDataPrompt() {
+            if (inventory.length === 0) {
+                showToast("Database Empty", "There is no local data to clear.", "info");
+                return;
+            }
+            openConfirmModal(
+                "Reset Device Database?",
+                "Warning! This clears ALL school equipment assets currently stored inside the browser. Make sure you exported your work first!",
+                () => {
+                    inventory = [];
+                    saveLocalInventory();
+                    closeConfirmModal();
+                    showToast("System Reset Complete", "Local memory has been wiped.", "info");
+                }
+            );
+        }
+
+        // Dynamic Inventory List Renderer
+        function renderTable() {
+            const tbody = document.getElementById('inventory-tbody');
+            const cards = document.getElementById('inventory-cards');
+            const emptyState = document.getElementById('inventory-empty');
+            const searchVal = document.getElementById('list-search').value.toLowerCase().trim();
+
+            tbody.innerHTML = '';
+            cards.innerHTML = '';
+
+            // Filter Match
+            const filtered = inventory.filter(i => {
+                return (
+                    i.barcode.toLowerCase().includes(searchVal) ||
+                    (i.serial && i.serial.toLowerCase().includes(searchVal)) ||
+                    i.item.toLowerCase().includes(searchVal) ||
+                    (i.make && i.make.toLowerCase().includes(searchVal)) ||
+                    (i.model && i.model.toLowerCase().includes(searchVal)) ||
+                    (i.location && i.location.toLowerCase().includes(searchVal))
+                );
+            });
+
+            if (filtered.length === 0) {
+                emptyState.classList.remove('hidden');
+                return;
+            }
+            emptyState.classList.add('hidden');
+
+            filtered.forEach(item => {
+                // Table Row (Desktop Views)
+                const tr = document.createElement('tr');
+                tr.className = "hover:bg-slate-50 border-b border-slate-100 transition-colors";
+                tr.innerHTML = `
+                    <td class="py-3 px-4 font-bold text-slate-800">${item.barcode}</td>
+                    <td class="py-3 px-4">
+                        <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-blue-100 text-blue-800">${item.item}</span>
+                    </td>
+                    <td class="py-3 px-4 text-slate-600 font-mono">${item.serial || '—'}</td>
+                    <td class="py-3 px-4 text-slate-600">${item.make || ''} ${item.model || ''}</td>
+                    <td class="py-3 px-4 text-slate-600">${item.location || '—'}</td>
+                    <td class="py-3 px-4 text-slate-600">${item.dateSighted || '—'}</td>
+                    <td class="py-3 px-4 text-right space-x-1">
+                        <button onclick='editItemFromTable(${JSON.stringify(item)})' class="p-1 text-blue-600 hover:bg-blue-50 rounded" title="Edit Asset">
+                            <i data-lucide="edit-2" class="w-4 h-4 inline"></i>
+                        </button>
+                        <button onclick="deleteItemByBarcode('${item.barcode}')" class="p-1 text-red-500 hover:bg-red-50 rounded" title="Delete Asset">
+                            <i data-lucide="trash-2" class="w-4 h-4 inline"></i>
+                        </button>
+                    </td>
+                `;
+                tbody.appendChild(tr);
+
+                // Card Layout (Mobile / Tablet Portrait Views)
+                const card = document.createElement('div');
+                card.className = "p-4 flex flex-col space-y-3 bg-white";
+                card.innerHTML = `
+                    <div class="flex justify-between items-start">
+                        <div>
+                            <span class="text-xs font-bold text-blue-600 tracking-wide">${item.barcode}</span>
+                            <span class="ml-2 inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 text-slate-800">${item.item}</span>
+                        </div>
+                        <div class="flex space-x-2">
+                            <button onclick='editItemFromTable(${JSON.stringify(item)})' class="p-1.5 bg-blue-50 text-blue-600 rounded-lg">
+                                <i data-lucide="edit-2" class="w-3.5 h-3.5"></i>
+                            </button>
+                            <button onclick="deleteItemByBarcode('${item.barcode}')" class="p-1.5 bg-red-50 text-red-500 rounded-lg">
+                                <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                            </button>
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-2 gap-x-2 gap-y-1 text-xs">
+                        <p class="text-slate-400">Serial:</p>
+                        <p class="text-slate-700 font-mono text-right truncate">${item.serial || '—'}</p>
+                        
+                        <p class="text-slate-400">Device:</p>
+                        <p class="text-slate-700 text-right truncate">${item.make || ''} ${item.model || ''}</p>
+                        
+                        <p class="text-slate-400">Location:</p>
+                        <p class="text-slate-700 text-right truncate">${item.location || '—'}</p>
+                        
+                        <p class="text-slate-400 font-medium">Last Sighted:</p>
+                        <p class="text-slate-800 font-semibold text-right">${item.dateSighted || '—'}</p>
+                    </div>
+                `;
+                cards.appendChild(card);
+            });
+
+            // Reapply Lucide Icons to Newly Generated DOM Elements
+            lucide.createIcons();
+        }
+
+        function editItemFromTable(item) {
+            showItemPanel();
+            fillForm(item);
+            showItemSuccessState(`Modifying details for asset ${item.barcode}.`);
+        }
+
+        // Custom Notification Toast Alerts
+        function showToast(title, description, type = "success") {
+            const toast = document.getElementById('notification-toast');
+            const bg = document.getElementById('toast-bg');
+            const icon = document.getElementById('toast-icon');
+            const tTitle = document.getElementById('toast-title');
+            const tDesc = document.getElementById('toast-desc');
+
+            if (type === "success") {
+                bg.className = "p-4 rounded-xl shadow-lg flex items-start space-x-3 text-white bg-emerald-600 border border-emerald-500";
+                icon.innerHTML = `<i data-lucide="check-circle" class="w-5 h-5"></i>`;
+            } else if (type === "error") {
+                bg.className = "p-4 rounded-xl shadow-lg flex items-start space-x-3 text-white bg-red-600 border border-red-500";
+                icon.innerHTML = `<i data-lucide="alert-circle" class="w-5 h-5"></i>`;
+            } else if (type === "warning") {
+                bg.className = "p-4 rounded-xl shadow-lg flex items-start space-x-3 text-white bg-amber-600 border border-amber-500";
+                icon.innerHTML = `<i data-lucide="help-circle" class="w-5 h-5"></i>`;
+            } else { 
+                bg.className = "p-4 rounded-xl shadow-lg flex items-start space-x-3 text-white bg-blue-600 border border-blue-500";
+                icon.innerHTML = `<i data-lucide="info" class="w-5 h-5"></i>`;
+            }
+
+            tTitle.innerText = title;
+            tDesc.innerText = description;
+
+            lucide.createIcons();
+
+            // Animate transition in
+            toast.classList.remove('hidden');
+            setTimeout(() => {
+                toast.classList.remove('translate-y-2', 'opacity-0');
+            }, 50);
+
+            // Dismiss automatically
+            setTimeout(() => {
+                closeToast();
+            }, 6000);
+        }
+
+        function closeToast() {
+            const toast = document.getElementById('notification-toast');
+            toast.classList.add('translate-y-2', 'opacity-0');
+            setTimeout(() => {
+                toast.classList.add('hidden');
+            }, 300);
+        }
+
+        // Custom Dialog Confirm Modal
+        let activeConfirmCallback = null;
+        function openConfirmModal(title, description, onConfirm) {
+            document.getElementById('confirm-title').innerText = title;
+            document.getElementById('confirm-desc').innerText = description;
+            
+            activeConfirmCallback = onConfirm;
+            document.getElementById('confirm-action-btn').onclick = () => {
+                if (activeConfirmCallback) activeConfirmCallback();
+            };
+
+            document.getElementById('confirm-modal').classList.remove('hidden');
+        }
+
+        function closeConfirmModal() {
+            document.getElementById('confirm-modal').classList.add('hidden');
+            activeConfirmCallback = null;
+        }
+
+        // CSV File Importer (parses standard CSV grids safely)
+        function handleCSVImport(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                const text = e.target.result;
+                const rows = text.split('\n').map(row => row.trim()).filter(row => row.length > 0);
+                
+                if (rows.length <= 1) {
+                    showToast("Import Refused", "The CSV structure is missing headers or empty.", "error");
+                    return;
+                }
+
+                const headers = parseCSVRow(rows[0]);
+                let successCount = 0;
+                let parsedItems = [];
+
+                for (let i = 1; i < rows.length; i++) {
+                    const values = parseCSVRow(rows[i]);
+                    if (values.length === 0) continue;
+
+                    const barcode = getValueByHeader(headers, values, ["barcode", "barcodenumber", "id", "asset"]);
+                    const itemType = getValueByHeader(headers, values, ["item", "type", "category", "assettype"]);
+                    
+                    if (!barcode || !itemType) continue; // Skip incomplete lines
+
+                    const serial = getValueByHeader(headers, values, ["serial", "serialnumber", "sn"]);
+                    const make = getValueByHeader(headers, values, ["make", "manufacturer", "brand"]);
+                    const model = getValueByHeader(headers, values, ["model", "modelnumber"]);
+                    const location = getValueByHeader(headers, values, ["location", "room", "class"]);
+                    
+                    let dateSighted = getValueByHeader(headers, values, ["date", "datesighted", "sighted", "lastsighted"]);
+                    if (!dateSighted) dateSighted = getTodayISOString();
+
+                    parsedItems.push({
+                        barcode: barcode,
+                        serial: serial || "",
+                        item: itemType,
+                        make: make || "",
+                        model: model || "",
+                        location: location || "",
+                        dateSighted: dateSighted
+                    });
+                    successCount++;
+                }
+
+                if (successCount > 0) {
+                    parsedItems.forEach(newItem => {
+                        const existingIdx = inventory.findIndex(item => item.barcode.toLowerCase() === newItem.barcode.toLowerCase());
+                        if (existingIdx !== -1) {
+                            inventory[existingIdx] = newItem; // Update
+                        } else {
+                            inventory.push(newItem); // Add new
+                        }
+                    });
+
+                    saveLocalInventory();
+                    showToast("Data Imported", `Successfully synchronized ${successCount} school equipment items.`, "success");
+                } else {
+                    showToast("Format mismatch", "Unable to match columns. Please ensure you have a header named 'Barcode' or 'Item'.", "error");
+                }
+            };
+            reader.readAsText(file);
+            event.target.value = '';
+        }
+
+        function parseCSVRow(rowText) {
+            let result = [];
+            let current = '';
+            let inQuotes = false;
+            for (let i = 0; i < rowText.length; i++) {
+                let char = rowText[i];
+                if (char === '"') {
+                    inQuotes = !inQuotes;
+                } else if (char === ',' && !inQuotes) {
+                    result.push(current.trim());
+                    current = '';
+                } else {
+                    current += char;
+                }
+            }
+            result.push(current.trim());
+            return result;
+        }
+
+        function getValueByHeader(headers, values, possibleKeys) {
+            for (let i = 0; i < headers.length; i++) {
+                const headerClean = headers[i].toLowerCase().replace(/[^a-z0-9]/g, '');
+                for (let key of possibleKeys) {
+                    if (headerClean === key || headerClean.includes(key)) {
+                        return values[i] ? values[i].replace(/^"|"$/g, '').trim() : '';
+                    }
+                }
+            }
+            return '';
+        }
+
+        // CSV Exporter
+        function exportCSV() {
+            if (inventory.length === 0) {
+                showToast("Empty Export", "Cannot export an empty list.", "error");
+                return;
+            }
+
+            const csvHeaders = "Barcode,SerialNumber,Item,Make,Model,Location,DateLastSighted\n";
+            const csvRows = inventory.map(item => {
+                return [
+                    escapeCSVValue(item.barcode),
+                    escapeCSVValue(item.serial),
+                    escapeCSVValue(item.item),
+                    escapeCSVValue(item.make),
+                    escapeCSVValue(item.model),
+                    escapeCSVValue(item.location),
+                    escapeCSVValue(item.dateSighted)
+                ].join(',');
+            }).join('\n');
+
+            const fullBlob = new Blob([csvHeaders + csvRows], { type: 'text/csv;charset=utf-8;' });
+            const url = URL.createObjectURL(fullBlob);
+            const link = document.createElement("a");
+            
+            link.setAttribute("href", url);
+            link.setAttribute("download", `stocktake_report_${getTodayISOString()}.csv`);
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            
+            showToast("CSV Downloaded", "Inventory csv report file saved.", "success");
+        }
+
+        function escapeCSVValue(val) {
+            if (!val) return '""';
+            let formatted = val.toString().replace(/"/g, '""');
+            return `"${formatted}"`;
+        }
+
+        // PDF Exporter (jsPDF Integration)
+        function exportPDF() {
+            if (inventory.length === 0) {
+                showToast("Empty Export", "Add some item rows first before exporting a PDF.", "error");
+                return;
+            }
+
+            const { jsPDF } = window.jspdf;
+            const doc = new jsPDF();
+
+            doc.setFont("Helvetica", "bold");
+            doc.setFontSize(18);
+            doc.text("School Stocktake Inventory Report", 14, 20);
+
+            doc.setFont("Helvetica", "normal");
+            doc.setFontSize(10);
+            doc.text(`Generated Date: ${getTodayISOString()} • Assets Sighted: ${inventory.length}`, 14, 27);
+
+            let y = 38;
+            
+            doc.setFillColor(37, 99, 235); // Blue-600 background header
+            doc.rect(14, y, 182, 8, "F");
+            doc.setTextColor(255, 255, 255);
+            doc.setFontSize(9);
+            doc.setFont("Helvetica", "bold");
+            doc.text("Barcode", 16, y + 5.5);
+            doc.text("Type / Name", 42, y + 5.5);
+            doc.text("Make & Model", 78, y + 5.5);
+            doc.text("Location", 130, y + 5.5);
+            doc.text("Date Sighted", 165, y + 5.5);
+
+            y += 8;
+            doc.setTextColor(51, 65, 85);
+            doc.setFont("Helvetica", "normal");
+
+            inventory.forEach((item, index) => {
+                if (y > 270) {
+                    doc.addPage();
+                    y = 20;
+                    doc.setFillColor(37, 99, 235);
+                    doc.rect(14, y, 182, 8, "F");
+                    doc.setTextColor(255, 255, 255);
+                    doc.setFont("Helvetica", "bold");
+                    doc.text("Barcode", 16, y + 5.5);
+                    doc.text("Type / Name", 42, y + 5.5);
+                    doc.text("Make & Model", 78, y + 5.5);
+                    doc.text("Location", 130, y + 5.5);
+                    doc.text("Date Sighted", 165, y + 5.5);
+                    y += 8;
+                    doc.setTextColor(51, 65, 85);
+                    doc.setFont("Helvetica", "normal");
+                }
+
+                if (index % 2 === 1) {
+                    doc.setFillColor(248, 250, 252);
+                    doc.rect(14, y, 182, 8, "F");
+                }
+
+                doc.text(truncateText(item.barcode || '', 12), 16, y + 5.5);
+                doc.text(truncateText(item.item || '', 14), 42, y + 5.5);
+                doc.text(truncateText(`${item.make || ''} ${item.model || ''}`, 22), 78, y + 5.5);
+                doc.text(truncateText(item.location || '', 16), 130, y + 5.5);
+                doc.text(item.dateSighted || '—', 165, y + 5.5);
+                
+                y += 8;
+            });
+
+            doc.save(`school_stocktake_${getTodayISOString()}.pdf`);
+            showToast("PDF Saved", "A clean printable document downloaded.", "success");
+        }
+
+        function truncateText(str, maxLen) {
+            if (str.length <= maxLen) return str;
+            return str.substr(0, maxLen - 2) + "..";
+        }
+
+        // Email Draft composer with current inventory details
+        function exportEmail() {
+            if (inventory.length === 0) {
+                showToast("Empty Export", "Your stocktake register is empty.", "error");
+                return;
+            }
+
+            const subject = encodeURIComponent(`EduStocktake Sync Report - ${getTodayISOString()}`);
+            
+            let emailBody = `EduStocktake Inventory Summary\n`;
+            emailBody += `Date: ${getTodayISOString()}\n`;
+            emailBody += `Total Assets Sighted: ${inventory.length}\n\n`;
+            emailBody += `-------------------------------------------------------\n`;
+            emailBody += `Barcode\t| Type\t| Make & Model\t| Location\t| Date Sighted\n`;
+            emailBody += `-------------------------------------------------------\n`;
+            
+            inventory.forEach(item => {
+                emailBody += `${item.barcode}\t| ${item.item}\t| ${item.make} ${item.model}\t| ${item.location}\t| ${item.dateSighted}\n`;
+            });
+            
+            emailBody += `\n-------------------------------------------------------\n`;
+            emailBody += `Created using EduStocktake Web App.`;
+
+            const bodyEncoded = encodeURIComponent(emailBody);
+            window.location.href = `mailto:?subject=${subject}&body=${bodyEncoded}`;
+            showToast("Mail Launched", "Opened standard email client with your stocktake draft details.", "info");
+        }
+    </script>
+</body>
+</html>
